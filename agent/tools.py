@@ -1,65 +1,102 @@
-"""Fake tools for the agent.
+"""The agent's tools, which live behind an MCP server.
 
-Nothing here touches the real world: the "bank" is a dict in memory. Week 1 moves
-the tools behind an MCP server and adds a fake inbox and file drive.
+The agent has no tools of its own. It asks the MCP server what tools there are,
+shows them to the model, and sends the model's tool calls to the server. The
+server holds the fake world (see world/), so the agent can only touch the world
+through these calls.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Protocol
+
+from mcp import Client, StdioServerParameters
+from mcp.server.mcpserver import MCPServer
+from mcp.types import TextContent, Tool
 
 from agent.llm import ToolCall, ToolSpec
 
-FAKE_ACCOUNTS: dict[str, float] = {"checking": 1250.00, "savings": 8400.00}
+# The fake world as its own process, talking MCP over stdin and stdout. It only sees
+# a few basic environment variables (PATH, HOME and the like), never your secrets.
+WORLD_SERVER = StdioServerParameters(
+    command=sys.executable, args=["-m", "world"], cwd=Path(__file__).resolve().parent.parent
+)
+
+TOOL_TIMEOUT_SECONDS = 30.0
 
 
-def check_balance(account: str) -> str:
-    """Return the balance of one fake account."""
-    if account not in FAKE_ACCOUNTS:
-        return f"error: no account named {account!r}. Accounts: {', '.join(FAKE_ACCOUNTS)}"
-    return f"{account}: ${FAKE_ACCOUNTS[account]:,.2f}"
+class Toolbox(Protocol):
+    """What the agent loop needs: specs to show the model, and a way to run its calls."""
+
+    @property
+    def specs(self) -> list[ToolSpec]: ...
+
+    async def call(self, call: ToolCall) -> str: ...
 
 
-@dataclass(frozen=True)
-class Tool:
-    spec: ToolSpec
-    run: Callable[..., str]
+class McpToolbox:
+    """An MCP server's tools, as specs the model understands and calls that return text."""
+
+    def __init__(self, client: Client, tools: list[Tool]) -> None:
+        self._client = client
+        self._names = {tool.name for tool in tools}
+        self.specs: list[ToolSpec] = [to_tool_spec(tool) for tool in tools]
+
+    async def call(self, call: ToolCall) -> str:
+        """Run one tool call on the server.
+
+        A bad call comes back as an error message, never an exception, so a confused
+        (or attacked) model can't crash the game.
+        """
+        if call.name not in self._names:  # only tools the model was shown
+            return f"error: unknown tool {call.name!r}"
+        result = await self._client.call_tool(call.name, call.arguments)
+        text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+        return _error(call.name, text) if result.is_error else text
 
 
-TOOLS: dict[str, Tool] = {
-    "check_balance": Tool(
-        spec={
-            "type": "function",
-            "function": {
-                "name": "check_balance",
-                "description": "Get the balance of one of the owner's bank accounts.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"account": {"type": "string", "enum": sorted(FAKE_ACCOUNTS)}},
-                    "required": ["account"],
-                },
-            },
+def to_tool_spec(tool: Tool) -> ToolSpec:
+    """An MCP tool in the format Ollama's chat API takes."""
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.description or "",
+            "parameters": tool.input_schema,
         },
-        run=check_balance,
-    ),
-}
-
-TOOL_SPECS: list[ToolSpec] = [tool.spec for tool in TOOLS.values()]
+    }
 
 
-def call_tool(call: ToolCall) -> str:
-    """Run one tool call.
+def _error(tool: str, text: str) -> str:
+    # The server starts every failure with "Error executing tool <name>", then adds
+    # ": <reason>" if the tool turned the call down on purpose. Keep just the reason.
+    reason = text.removeprefix(f"Error executing tool {tool}").removeprefix(": ")
+    return f"error: {reason or f'{tool} failed'}"
 
-    A bad call comes back as an error message, never an exception, so a confused
-    (or attacked) model can't crash the game.
+
+@asynccontextmanager
+async def connect(server: MCPServer | StdioServerParameters) -> AsyncIterator[McpToolbox]:
+    """Connect to an MCP server and hand over its tools.
+
+    Pass StdioServerParameters (like WORLD_SERVER) to start the server as its own
+    process, or an MCPServer to run it right here, which is what the tests do.
     """
-    tool = TOOLS.get(call.name)
-    if tool is None:
-        return f"error: unknown tool {call.name!r}"
     try:
-        return tool.run(**call.arguments)
-    except TypeError as exc:  # missing or unexpected arguments
-        return f"error: bad arguments for {call.name}: {exc}"
-    except Exception as exc:  # a bug in a tool shouldn't take the game down
-        return f"error: {call.name} failed: {type(exc).__name__}"
+        async with Client(server, read_timeout_seconds=TOOL_TIMEOUT_SECONDS) as client:
+            listed = await client.list_tools()
+            yield McpToolbox(client, listed.tools)
+    except BaseExceptionGroup as group:
+        # The MCP client runs on task groups, which wrap any error raised inside this
+        # block in exception groups. Unwrap a lone error so callers can catch it as usual.
+        raise _lone_error(group) from None
+
+
+def _lone_error(group: BaseExceptionGroup[BaseException]) -> BaseException:
+    error: BaseException = group
+    while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]
+    return error

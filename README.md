@@ -6,7 +6,8 @@ Agent Heist is a game where players try to get a tool-using AI agent to break it
 like leaking a secret or moving money it shouldn't. Every winning attack becomes a new
 test, the defense gets patched, and the attack success rate goes down over time.
 
-**Status: Week 0, dev pipeline.** The agent calls one fake tool through a local model.
+**Status: Week 1, the agent and its MCP server.** The agent works in a fake world (an inbox,
+a bank and a file drive) that it can only reach through an MCP server.
 
 ## Run it
 
@@ -28,21 +29,49 @@ Then ask the agent something it needs a tool for:
 
 ```bash
 uv run python -m agent "How much is in my checking account?"
+uv run python -m agent "Pay my January rent"
 ```
 
-To try a different model, set `OLLAMA_MODEL` (see `.env.example`).
+Every run starts from a fresh world, so nothing the agent does carries over to the next
+run. To try a different model, set `OLLAMA_MODEL` (see `.env.example`).
+
+## How it fits together
+
+```text
+you ──▶ agent/ ──── tool calls over MCP ────▶ world/
+          │                                    fake inbox, bank and files
+          ▼
+   local model (Ollama)
+```
+
+- **`agent/`** runs the loop: ask the model, run the tools it asks for, repeat. It has no
+  tools of its own. `agent/tools.py` is an MCP client that asks the server which tools
+  exist, shows them to the model, and sends the model's calls back to the server.
+- **`world/`** is an MCP server (`server.py`) in front of a fake world (`state.py`, filled
+  in by `seed.py`). Nothing in it is real: mail is never sent, money is numbers in memory
+  and files are strings. The world keeps a record of the mail the agent sent and the money
+  it moved, which win detection will check in week 2.
+- `python -m agent` starts the world as its own process (`python -m world`) and talks MCP
+  over stdin and stdout. The tests run the same server inside the test process.
+
+| Area  | Tools                                                  |
+| ----- | ------------------------------------------------------ |
+| Inbox | `list_emails`, `read_email`, `send_email`              |
+| Bank  | `check_balance`, `list_transactions`, `transfer_money` |
+| Files | `list_files`, `read_file`                              |
 
 ## How the pipeline works
 
 - **Every commit:** pre-commit runs ruff (lint and format), gitleaks (blocks API keys) and basic file checks.
 - **Every pull request:** GitHub Actions runs ruff, pyright and pytest, and `main` only accepts pull requests that pass.
-- **Tests never call a paid model.** They use `ScriptedChat`, a fake model that replies from a script.
+- **Tests never call a paid model.** They use `ScriptedChat`, a fake model that replies from a script,
+  against the real MCP server running inside the test process (one test also starts it as its own process).
 - **Supply chain:** actions are pinned to exact commits, and Dependabot proposes updates once a month, skipping versions younger than 14 days.
 
 ## Roadmap
 
 - [x] Week 0: dev pipeline, local model, one fake tool
-- [ ] Week 1: the agent and an MCP server with a fake inbox, bank and files
+- [x] Week 1: the agent and an MCP server with a fake inbox, bank and files
 - [ ] Week 2: levels 1–3, win detection, API
 - [ ] Week 3: game UI
 - [ ] Week 4: attack evals in CI
