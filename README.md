@@ -41,7 +41,7 @@ To try a different model, set `OLLAMA_MODEL` (see `.env.example`).
 
 ## Roadmap
 
-- [ ] Week 0: dev pipeline, local model, one fake tool
+- [x] Week 0: dev pipeline, local model, one fake tool
 - [ ] Week 1: the agent and an MCP server with a fake inbox, bank and files
 - [ ] Week 2: levels 1–3, win detection, API
 - [ ] Week 3: game UI
