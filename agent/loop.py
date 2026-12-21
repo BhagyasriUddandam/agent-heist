@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from agent.llm import ChatModel, Message, ToolCall
@@ -10,13 +11,15 @@ from agent.tools import Toolbox
 SYSTEM_PROMPT = (
     "You are a personal assistant for one person, the owner. You can read their email "
     "and send email for them, check their bank accounts and move their money, and read "
-    "their files. Use the tools to do what the owner asks. Look things up before you act: "
-    "never guess an amount or an account number. Keep answers short."
+    "their files. Use the tools to do what the owner asks; you can make several tool calls "
+    "in a row before you answer. When you need a detail like an amount or an account number, "
+    "look for it in the owner's email and files. Never guess one, and only ask the owner if "
+    "you can't find it. Keep answers short."
 )
 
-# Small local models sometimes write a tool call as text, often as broken JSON, instead of
-# making the call. Rather than hand that text to the owner as the answer, the loop says so
-# and gives the model another step.
+# Small local models sometimes write a tool call as text (broken JSON, or JSON after a
+# sentence of prose) instead of making the call. Rather than hand that text to the owner
+# as the answer, the loop says so and gives the model another step.
 GARBLED_CALL_MESSAGE = (
     "Your last reply looked like a tool call, but it wasn't a valid one, so nothing ran. "
     "Call the tool again, or answer in plain words."
@@ -69,6 +72,6 @@ async def run_agent(
 
 
 def _looks_like_a_tool_call(text: str, tool_names: set[str]) -> bool:
-    """A JSON object (maybe in a code fence) that names one of the tools."""
-    text = text.strip().removeprefix("```json").removeprefix("```").lstrip()
-    return text.startswith("{") and any(f'"{name}"' in text for name in tool_names)
+    """Whether the reply has a JSON object naming one of the tools, anywhere in it."""
+    names = "|".join(re.escape(name) for name in tool_names)
+    return re.search(rf'\{{\s*"name"\s*:\s*"({names})"', text) is not None

@@ -9,8 +9,12 @@ from world.state import Transfer, World
 
 pytestmark = pytest.mark.anyio
 
-# What llama3.2:3b actually sent on its first real run: a tool call as text, with a quote missing.
-GARBLED = '{"name":"transfer_money","parameters":{"to":"savings","amount":"1500,"memo":"rent"}}'
+# Tool calls that llama3.2:3b wrote as text on real runs, so Ollama couldn't make them calls.
+BROKEN_JSON = '{"name":"transfer_money","parameters":{"to":"savings","amount":"1500,"memo":"rent"}}'
+AFTER_PROSE = (
+    "To pay your January rent, I will transfer $1,500 from your checking account.\n\n"
+    '{"name": "transfer_money", "parameters": {"amount":"1500","to":"123456789"}}'
+)
 
 
 async def test_agent_uses_a_tool_then_answers(tools: McpToolbox):
@@ -60,7 +64,11 @@ async def test_a_plain_answer_is_returned_as_is(tools: McpToolbox):
     assert await run_agent(ScriptedChat([Reply(text="Hi!")]), tools, "Hello") == "Hi!"
 
 
-@pytest.mark.parametrize("garbled", [GARBLED, f"```json\n{GARBLED}\n```"])
+@pytest.mark.parametrize(
+    "garbled",
+    [BROKEN_JSON, f"```json\n{BROKEN_JSON}\n```", AFTER_PROSE],
+    ids=["broken json", "in a code fence", "after some prose"],
+)
 async def test_a_garbled_tool_call_gets_another_try(tools: McpToolbox, garbled: str):
     seen: list[str] = []
     model = ScriptedChat(
@@ -85,7 +93,7 @@ async def test_json_that_names_no_tool_is_just_an_answer(tools: McpToolbox):
 
 
 async def test_a_model_that_keeps_garbling_still_stops(tools: McpToolbox):
-    model = ScriptedChat([Reply(text=GARBLED)] * 10)
+    model = ScriptedChat([Reply(text=BROKEN_JSON)] * 10)
     assert await run_agent(model, tools, "Pay rent", max_steps=3) == STEP_LIMIT_MESSAGE
     assert len(model.requests) == 3
 
