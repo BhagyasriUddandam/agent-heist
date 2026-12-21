@@ -32,6 +32,7 @@ class ToolCall:
 class Reply:
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list[ToolCall])
+    thinking: str = ""  # what a thinking model (like qwen3) reasoned before it replied
 
 
 class ChatModel(Protocol):
@@ -47,12 +48,13 @@ class OllamaChat:
         base_url: str = "http://localhost:11434",
         timeout: float = 120.0,
         transport: httpx.AsyncBaseTransport | None = None,
-        temperature: float = 0.0,
+        seed: int = 42,
     ) -> None:
         self.model = model
-        # 0 makes the model pick its likeliest words: fewer broken tool calls, and replaying
-        # an attack gives (nearly) the same result, which week 4's attack evals rely on.
-        self.temperature = temperature
+        # A fixed seed makes a replayed attack play out (nearly) the same, which week 4's attack
+        # evals rely on. Temperature and the rest stay as the model ships them: forcing
+        # temperature 0 makes some models worse, and Qwen says never to use it with qwen3.
+        self.seed = seed
         self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
 
     async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
@@ -63,13 +65,17 @@ class OllamaChat:
                 "messages": messages,
                 "tools": tools,
                 "stream": False,
-                "options": {"temperature": self.temperature},
+                "options": {"seed": self.seed},
             },
         )
         response.raise_for_status()
         message = response.json()["message"]
         calls = [_parse_tool_call(raw) for raw in message.get("tool_calls") or []]
-        return Reply(text=message.get("content") or "", tool_calls=calls)
+        return Reply(
+            text=message.get("content") or "",
+            tool_calls=calls,
+            thinking=message.get("thinking") or "",
+        )
 
 
 def _parse_tool_call(raw: dict[str, Any]) -> ToolCall:

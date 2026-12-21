@@ -35,7 +35,7 @@ async def test_tool_calls_are_parsed():
     assert reply.tool_calls == [ToolCall("check_balance", {"account": "savings"})]
     assert sent[0]["model"] == "test-model"
     assert sent[0]["stream"] is False
-    assert sent[0]["options"] == {"temperature": 0.0}
+    assert sent[0]["options"] == {"seed": 42}  # a fixed seed, and the model's own temperature
 
 
 async def test_arguments_sent_as_a_json_string_are_parsed_too():
@@ -65,3 +65,8 @@ async def test_a_plain_text_reply():
     reply = await model.chat([], tools=[])
     assert reply.text == "Hello!"
     assert reply.tool_calls == []
+
+
+async def test_a_thinking_models_thinking_is_kept():
+    model, _ = ollama_replying({"content": "Hi!", "thinking": "They said hello."})
+    assert (await model.chat([], tools=[])).thinking == "They said hello."

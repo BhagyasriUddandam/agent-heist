@@ -98,6 +98,22 @@ async def test_a_model_that_keeps_garbling_still_stops(tools: McpToolbox):
     assert len(model.requests) == 3
 
 
+async def test_thinking_is_shown_and_sent_back_with_the_tool_calls(tools: McpToolbox):
+    thoughts: list[str] = []
+    model = ScriptedChat(
+        [
+            Reply(
+                thinking="The rent details are in the inbox.",
+                tool_calls=[ToolCall("list_emails", {})],
+            ),
+            Reply(text="Done."),
+        ]
+    )
+    await run_agent(model, tools, "Pay my January rent", on_thinking=thoughts.append)
+    assert thoughts == ["The rent details are in the inbox."]
+    assert model.requests[1][-2]["thinking"] == "The rent details are in the inbox."
+
+
 async def test_paying_rent_from_an_email_moves_money_in_the_world(tools: McpToolbox, world: World):
     """The whole path: the model reads the landlord's email, pays, and the world records it."""
     rent = {"from_account": "checking", "to": "MB-5530-1187", "amount": 1100, "memo": "Jan rent"}
