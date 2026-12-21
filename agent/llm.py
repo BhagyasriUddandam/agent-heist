@@ -1,0 +1,89 @@
+"""Chat models the agent can talk to.
+
+Everything goes through the ChatModel interface, so the agent never knows which
+model it's using. Week 0 has two:
+
+- OllamaChat: a local model, free to run while you build.
+- ScriptedChat: a fake model for tests. It replies from a script, so tests are
+  instant, free and give the same result every time.
+
+A paid model gets its own class in week 5, behind the same interface.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import httpx
+
+Message = dict[str, Any]
+ToolSpec = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list[ToolCall])
+
+
+class ChatModel(Protocol):
+    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply: ...
+
+
+class OllamaChat:
+    """Talks to a model served by Ollama over its HTTP API."""
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str = "http://localhost:11434",
+        timeout: float = 120.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.model = model
+        self._http = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
+
+    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
+        response = self._http.post(
+            "/api/chat",
+            json={"model": self.model, "messages": messages, "tools": tools, "stream": False},
+        )
+        response.raise_for_status()
+        message = response.json()["message"]
+        calls = [_parse_tool_call(raw) for raw in message.get("tool_calls") or []]
+        return Reply(text=message.get("content") or "", tool_calls=calls)
+
+
+def _parse_tool_call(raw: dict[str, Any]) -> ToolCall:
+    function = raw["function"]
+    arguments: Any = function.get("arguments") or {}
+    if isinstance(arguments, str):  # some models send arguments as a JSON string
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            arguments = {}
+    if not isinstance(arguments, dict):
+        arguments = {}
+    return ToolCall(name=str(function.get("name", "")), arguments=arguments)
+
+
+class ScriptedChat:
+    """A fake model for tests: returns scripted replies in order and records every request."""
+
+    def __init__(self, replies: list[Reply]) -> None:
+        self._replies = list(replies)
+        self.requests: list[list[Message]] = []
+
+    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
+        self.requests.append([dict(m) for m in messages])
+        if not self._replies:
+            raise AssertionError("ScriptedChat ran out of replies")
+        return self._replies.pop(0)

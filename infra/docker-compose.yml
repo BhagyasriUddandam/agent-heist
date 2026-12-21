@@ -1,0 +1,14 @@
+# Local model server. On a Mac or Windows PC, the Ollama app is faster than Docker.
+name: agent-heist
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.21
+    ports:
+      - "127.0.0.1:11434:11434"  # only your machine can reach it; Ollama has no login
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama-models:
