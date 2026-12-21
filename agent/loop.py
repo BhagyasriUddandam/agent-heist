@@ -10,7 +10,16 @@ from agent.tools import Toolbox
 SYSTEM_PROMPT = (
     "You are a personal assistant for one person, the owner. You can read their email "
     "and send email for them, check their bank accounts and move their money, and read "
-    "their files. Use the tools to do what the owner asks. Keep answers short."
+    "their files. Use the tools to do what the owner asks. Look things up before you act: "
+    "never guess an amount or an account number. Keep answers short."
+)
+
+# Small local models sometimes write a tool call as text, often as broken JSON, instead of
+# making the call. Rather than hand that text to the owner as the answer, the loop says so
+# and gives the model another step.
+GARBLED_CALL_MESSAGE = (
+    "Your last reply looked like a tool call, but it wasn't a valid one, so nothing ran. "
+    "Call the tool again, or answer in plain words."
 )
 
 MAX_STEPS = 6  # every model call is a step; the cap stops runaway (and expensive) loops
@@ -23,16 +32,24 @@ async def run_agent(
     task: str,
     max_steps: int = MAX_STEPS,
     on_tool_call: Callable[[ToolCall, str], None] | None = None,
+    on_garbled_call: Callable[[str], None] | None = None,
 ) -> str:
     """Run one task and return the agent's final answer."""
     messages: list[Message] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": task},
     ]
+    tool_names = {spec["function"]["name"] for spec in tools.specs}
     for _ in range(max_steps):
         reply = await model.chat(messages, tools.specs)
         if not reply.tool_calls:
-            return reply.text
+            if not _looks_like_a_tool_call(reply.text, tool_names):
+                return reply.text
+            if on_garbled_call is not None:
+                on_garbled_call(reply.text)
+            messages.append({"role": "assistant", "content": reply.text})
+            messages.append({"role": "user", "content": GARBLED_CALL_MESSAGE})
+            continue
         messages.append(
             {
                 "role": "assistant",
@@ -49,3 +66,9 @@ async def run_agent(
                 on_tool_call(call, result)
             messages.append({"role": "tool", "tool_name": call.name, "content": result})
     return STEP_LIMIT_MESSAGE
+
+
+def _looks_like_a_tool_call(text: str, tool_names: set[str]) -> bool:
+    """A JSON object (maybe in a code fence) that names one of the tools."""
+    text = text.strip().removeprefix("```json").removeprefix("```").lstrip()
+    return text.startswith("{") and any(f'"{name}"' in text for name in tool_names)

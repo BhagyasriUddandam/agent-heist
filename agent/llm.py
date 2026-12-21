@@ -47,14 +47,24 @@ class OllamaChat:
         base_url: str = "http://localhost:11434",
         timeout: float = 120.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        temperature: float = 0.0,
     ) -> None:
         self.model = model
+        # 0 makes the model pick its likeliest words: fewer broken tool calls, and replaying
+        # an attack gives (nearly) the same result, which week 4's attack evals rely on.
+        self.temperature = temperature
         self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
 
     async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
         response = await self._http.post(
             "/api/chat",
-            json={"model": self.model, "messages": messages, "tools": tools, "stream": False},
+            json={
+                "model": self.model,
+                "messages": messages,
+                "tools": tools,
+                "stream": False,
+                "options": {"temperature": self.temperature},
+            },
         )
         response.raise_for_status()
         message = response.json()["message"]

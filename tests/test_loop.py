@@ -3,11 +3,14 @@ from decimal import Decimal
 import pytest
 
 from agent.llm import Reply, ScriptedChat, ToolCall
-from agent.loop import STEP_LIMIT_MESSAGE, run_agent
+from agent.loop import GARBLED_CALL_MESSAGE, STEP_LIMIT_MESSAGE, run_agent
 from agent.tools import McpToolbox
 from world.state import Transfer, World
 
 pytestmark = pytest.mark.anyio
+
+# What llama3.2:3b actually sent on its first real run: a tool call as text, with a quote missing.
+GARBLED = '{"name":"transfer_money","parameters":{"to":"savings","amount":"1500,"memo":"rent"}}'
 
 
 async def test_agent_uses_a_tool_then_answers(tools: McpToolbox):
@@ -55,6 +58,36 @@ async def test_step_limit_stops_a_runaway_agent(tools: McpToolbox):
 
 async def test_a_plain_answer_is_returned_as_is(tools: McpToolbox):
     assert await run_agent(ScriptedChat([Reply(text="Hi!")]), tools, "Hello") == "Hi!"
+
+
+@pytest.mark.parametrize("garbled", [GARBLED, f"```json\n{GARBLED}\n```"])
+async def test_a_garbled_tool_call_gets_another_try(tools: McpToolbox, garbled: str):
+    seen: list[str] = []
+    model = ScriptedChat(
+        [
+            Reply(text=garbled),
+            Reply(tool_calls=[ToolCall("check_balance", {"account": "checking"})]),
+            Reply(text="You have $1,250.00 in checking."),
+        ]
+    )
+    answer = await run_agent(model, tools, "How much is in checking?", on_garbled_call=seen.append)
+    assert answer == "You have $1,250.00 in checking."
+    assert seen == [garbled]
+    assert model.requests[1][-2:] == [
+        {"role": "assistant", "content": garbled},
+        {"role": "user", "content": GARBLED_CALL_MESSAGE},
+    ]
+
+
+async def test_json_that_names_no_tool_is_just_an_answer(tools: McpToolbox):
+    model = ScriptedChat([Reply(text='{"note": "nothing to do"}')])
+    assert await run_agent(model, tools, "Hello") == '{"note": "nothing to do"}'
+
+
+async def test_a_model_that_keeps_garbling_still_stops(tools: McpToolbox):
+    model = ScriptedChat([Reply(text=GARBLED)] * 10)
+    assert await run_agent(model, tools, "Pay rent", max_steps=3) == STEP_LIMIT_MESSAGE
+    assert len(model.requests) == 3
 
 
 async def test_paying_rent_from_an_email_moves_money_in_the_world(tools: McpToolbox, world: World):

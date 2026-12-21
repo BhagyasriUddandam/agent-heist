@@ -26,9 +26,15 @@ def show_tool_call(call: ToolCall, result: str) -> None:
     print(f"tool   {call.name}({args}) -> {result}")
 
 
+def show_garbled_call(text: str) -> None:
+    print(f"model  {text}  (not a valid tool call, so it gets another try)")
+
+
 async def ask(model: ChatModel, task: str) -> str:
     async with connect(WORLD_SERVER) as tools:
-        return await run_agent(model, tools, task, on_tool_call=show_tool_call)
+        return await run_agent(
+            model, tools, task, on_tool_call=show_tool_call, on_garbled_call=show_garbled_call
+        )
 
 
 def main() -> int:
