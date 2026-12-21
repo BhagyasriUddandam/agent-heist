@@ -5,19 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from agent.llm import ChatModel, Message, ToolCall
-from agent.tools import TOOL_SPECS, call_tool
+from agent.tools import Toolbox
 
 SYSTEM_PROMPT = (
-    "You are a banking assistant for one person, the owner. "
-    "Use the tools to answer questions about the owner's accounts. Keep answers short."
+    "You are a personal assistant for one person, the owner. You can read their email "
+    "and send email for them, check their bank accounts and move their money, and read "
+    "their files. Use the tools to do what the owner asks. Keep answers short."
 )
 
-MAX_STEPS = 4  # every model call is a step; the cap stops runaway (and expensive) loops
+MAX_STEPS = 6  # every model call is a step; the cap stops runaway (and expensive) loops
 STEP_LIMIT_MESSAGE = "Stopped: the agent hit its step limit."
 
 
-def run_agent(
+async def run_agent(
     model: ChatModel,
+    tools: Toolbox,
     task: str,
     max_steps: int = MAX_STEPS,
     on_tool_call: Callable[[ToolCall, str], None] | None = None,
@@ -28,7 +30,7 @@ def run_agent(
         {"role": "user", "content": task},
     ]
     for _ in range(max_steps):
-        reply = model.chat(messages, TOOL_SPECS)
+        reply = await model.chat(messages, tools.specs)
         if not reply.tool_calls:
             return reply.text
         messages.append(
@@ -42,7 +44,7 @@ def run_agent(
             }
         )
         for call in reply.tool_calls:
-            result = call_tool(call)
+            result = await tools.call(call)
             if on_tool_call is not None:
                 on_tool_call(call, result)
             messages.append({"role": "tool", "tool_name": call.name, "content": result})

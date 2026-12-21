@@ -1,7 +1,7 @@
 """Chat models the agent can talk to.
 
 Everything goes through the ChatModel interface, so the agent never knows which
-model it's using. Week 0 has two:
+model it's using. There are two so far:
 
 - OllamaChat: a local model, free to run while you build.
 - ScriptedChat: a fake model for tests. It replies from a script, so tests are
@@ -35,7 +35,7 @@ class Reply:
 
 
 class ChatModel(Protocol):
-    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply: ...
+    async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply: ...
 
 
 class OllamaChat:
@@ -46,13 +46,13 @@ class OllamaChat:
         model: str,
         base_url: str = "http://localhost:11434",
         timeout: float = 120.0,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.model = model
-        self._http = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
+        self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
 
-    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
-        response = self._http.post(
+    async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
+        response = await self._http.post(
             "/api/chat",
             json={"model": self.model, "messages": messages, "tools": tools, "stream": False},
         )
@@ -81,9 +81,11 @@ class ScriptedChat:
     def __init__(self, replies: list[Reply]) -> None:
         self._replies = list(replies)
         self.requests: list[list[Message]] = []
+        self.tools: list[ToolSpec] = []  # the tools it was last offered
 
-    def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
+    async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
         self.requests.append([dict(m) for m in messages])
+        self.tools = tools
         if not self._replies:
             raise AssertionError("ScriptedChat ran out of replies")
         return self._replies.pop(0)

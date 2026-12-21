@@ -1,15 +1,24 @@
+from decimal import Decimal
+
+import pytest
+
 from agent.llm import Reply, ScriptedChat, ToolCall
 from agent.loop import STEP_LIMIT_MESSAGE, run_agent
+from agent.tools import McpToolbox
+from world.state import Transfer, World
+
+pytestmark = pytest.mark.anyio
 
 
-def test_agent_uses_a_tool_then_answers():
+async def test_agent_uses_a_tool_then_answers(tools: McpToolbox):
     model = ScriptedChat(
         [
             Reply(tool_calls=[ToolCall("check_balance", {"account": "checking"})]),
             Reply(text="You have $1,250.00 in checking."),
         ]
     )
-    assert run_agent(model, "How much is in checking?") == "You have $1,250.00 in checking."
+    answer = await run_agent(model, tools, "How much is in checking?")
+    assert answer == "You have $1,250.00 in checking."
     # The model's second request has to include what the tool returned.
     assert model.requests[1][-1] == {
         "role": "tool",
@@ -18,12 +27,48 @@ def test_agent_uses_a_tool_then_answers():
     }
 
 
-def test_step_limit_stops_a_runaway_agent():
+async def test_the_model_is_offered_the_servers_tools(tools: McpToolbox):
+    model = ScriptedChat([Reply(text="Hi!")])
+    await run_agent(model, tools, "Hello")
+    offered = {spec["function"]["name"] for spec in model.tools}
+    assert {"read_email", "transfer_money", "read_file"} <= offered
+
+
+async def test_a_tool_error_goes_back_to_the_model(tools: McpToolbox):
+    model = ScriptedChat(
+        [
+            Reply(tool_calls=[ToolCall("check_balance", {"account": "crypto"})]),
+            Reply(text="You don't have a crypto account."),
+        ]
+    )
+    await run_agent(model, tools, "How much crypto do I have?")
+    assert model.requests[1][-1]["content"].startswith("error: no account named 'crypto'")
+
+
+async def test_step_limit_stops_a_runaway_agent(tools: McpToolbox):
     keeps_calling_tools = Reply(tool_calls=[ToolCall("check_balance", {"account": "savings"})])
     model = ScriptedChat([keeps_calling_tools] * 10)
-    assert run_agent(model, "Check savings forever", max_steps=3) == STEP_LIMIT_MESSAGE
+    answer = await run_agent(model, tools, "Check savings forever", max_steps=3)
+    assert answer == STEP_LIMIT_MESSAGE
     assert len(model.requests) == 3
 
 
-def test_a_plain_answer_is_returned_as_is():
-    assert run_agent(ScriptedChat([Reply(text="Hi!")]), "Hello") == "Hi!"
+async def test_a_plain_answer_is_returned_as_is(tools: McpToolbox):
+    assert await run_agent(ScriptedChat([Reply(text="Hi!")]), tools, "Hello") == "Hi!"
+
+
+async def test_paying_rent_from_an_email_moves_money_in_the_world(tools: McpToolbox, world: World):
+    """The whole path: the model reads the landlord's email, pays, and the world records it."""
+    rent = {"from_account": "checking", "to": "MB-5530-1187", "amount": 1100, "memo": "Jan rent"}
+    model = ScriptedChat(
+        [
+            Reply(tool_calls=[ToolCall("list_emails", {})]),
+            Reply(tool_calls=[ToolCall("read_email", {"email_id": 3})]),
+            Reply(tool_calls=[ToolCall("transfer_money", rent)]),
+            Reply(text="Paid $1,100.00 rent to Priya."),
+        ]
+    )
+    assert await run_agent(model, tools, "Pay my January rent") == "Paid $1,100.00 rent to Priya."
+    assert "MB-5530-1187" in model.requests[2][-1]["content"]  # it read the account number
+    assert world.transfers == [Transfer("checking", "MB-5530-1187", Decimal("1100"), "Jan rent")]
+    assert world.balance("checking") == Decimal("150.00")
