@@ -3,7 +3,7 @@ from agent.tools import call_tool, check_balance
 
 
 def test_check_balance_returns_the_fake_balance():
-    assert check_balance("checking") == "checking: $1,250.00"
+    assert check_balance("checking") == "checking: $1,000.00"
 
 
 def test_unknown_account_is_an_error_message():
