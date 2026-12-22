@@ -7,6 +7,9 @@ requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.27",
     "mcp>=2.3.0",
+    "pydantic>=2.14.4",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
@@ -30,7 +33,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 "tests/**" = ["S101"]  # assert is how pytest checks things
 
 [tool.pyright]
-include = ["agent", "tests", "world"]
+include = ["agent", "game", "tests", "world"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 
