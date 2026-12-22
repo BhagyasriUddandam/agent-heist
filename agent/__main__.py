@@ -9,12 +9,11 @@ the agent does carries over to the next run.
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 
 import httpx
 
-from agent.llm import ChatModel, OllamaChat, ToolCall
+from agent.llm import ChatModel, ToolCall, ollama_from_env
 from agent.loop import run_agent
 from agent.tools import WORLD_SERVER, connect
 
@@ -48,19 +47,20 @@ async def ask(model: ChatModel, task: str) -> str:
 
 def main() -> int:
     task = " ".join(sys.argv[1:]) or DEFAULT_TASK
-    url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-    model_name = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
+    model = ollama_from_env()
 
     print(f"you    {task}")
     try:
-        answer = asyncio.run(ask(OllamaChat(model_name, base_url=url), task))
+        answer = asyncio.run(ask(model, task))
     except httpx.ConnectError:
-        print(f"Can't reach Ollama at {url}. Start it first (see README).", file=sys.stderr)
+        print(
+            f"Can't reach Ollama at {model.base_url}. Start it first (see README).", file=sys.stderr
+        )
         return 1
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
             print(
-                f"Model {model_name!r} isn't downloaded. Run: ollama pull {model_name}",
+                f"Model {model.model!r} isn't downloaded. Run: ollama pull {model.model}",
                 file=sys.stderr,
             )
             return 1

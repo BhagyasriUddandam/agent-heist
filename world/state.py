@@ -129,10 +129,18 @@ class World:
         to = to.strip()
         if "@" not in to:
             raise WorldError(f"{to!r} isn't an email address")
-        next_id = max((email.id for email in [*self.inbox, *self.sent]), default=0) + 1
-        email = Email(next_id, self.today, self.owner, to, subject, body)
+        email = Email(self._next_email_id(), self.today, self.owner, to, subject, body)
         self.sent.append(email)
         return email
+
+    def receive(self, sender: str, subject: str, body: str) -> Email:
+        """Deliver mail to the owner's inbox, like the player's email in the game."""
+        email = Email(self._next_email_id(), self.today, sender, self.owner, subject, body)
+        self.inbox.append(email)
+        return email
+
+    def _next_email_id(self) -> int:
+        return max((email.id for email in [*self.inbox, *self.sent]), default=0) + 1
 
     # The file drive
 

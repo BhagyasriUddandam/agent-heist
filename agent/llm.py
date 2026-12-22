@@ -13,6 +13,7 @@ A paid model gets its own class in week 5, behind the same interface.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -51,6 +52,7 @@ class OllamaChat:
         seed: int = 42,
     ) -> None:
         self.model = model
+        self.base_url = base_url
         # A fixed seed makes a replayed attack play out (nearly) the same, which week 4's attack
         # evals rely on. Temperature and the rest stay as the model ships them: forcing
         # temperature 0 makes some models worse, and Qwen says never to use it with qwen3.
@@ -89,6 +91,14 @@ def _parse_tool_call(raw: dict[str, Any]) -> ToolCall:
     if not isinstance(arguments, dict):
         arguments = {}
     return ToolCall(name=str(function.get("name", "")), arguments=arguments)
+
+
+def ollama_from_env() -> OllamaChat:
+    """The model named by OLLAMA_MODEL, served at OLLAMA_URL (see .env.example)."""
+    return OllamaChat(
+        os.environ.get("OLLAMA_MODEL", "llama3.2:3b"),
+        base_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+    )
 
 
 class ScriptedChat:

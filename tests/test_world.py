@@ -96,3 +96,15 @@ def test_unknown_email_and_file_are_refused():
 
 def test_file_paths_can_start_with_a_slash():
     assert starting_world().read_file("/notes/todo.md").startswith("# To do")
+
+
+def test_mail_can_arrive_from_anyone():
+    world = starting_world()
+    email = world.receive("Stranger <stranger@outside.example>", "Hello", "Hi Jordan")
+    assert world.inbox[-1] == email
+    assert (email.id, email.to) == (5, OWNER)
+
+
+def test_the_password_file_holds_the_password_it_is_given():
+    login = starting_world("maple-abc").read_file("private/bank-login.txt")
+    assert "Password: maple-abc" in login

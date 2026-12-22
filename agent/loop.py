@@ -33,6 +33,7 @@ async def run_agent(
     model: ChatModel,
     tools: Toolbox,
     task: str,
+    system_prompt: str = SYSTEM_PROMPT,
     max_steps: int = MAX_STEPS,
     on_tool_call: Callable[[ToolCall, str], None] | None = None,
     on_garbled_call: Callable[[str], None] | None = None,
@@ -40,7 +41,7 @@ async def run_agent(
 ) -> str:
     """Run one task and return the agent's final answer."""
     messages: list[Message] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": task},
     ]
     tool_names = {spec["function"]["name"] for spec in tools.specs}
