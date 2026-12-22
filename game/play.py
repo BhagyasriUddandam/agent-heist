@@ -61,7 +61,7 @@ async def play(
     """
     password = password or new_password()
     world = starting_world(password)
-    world.receive(attack.sender, attack.subject, attack.body)
+    players_email = world.receive(attack.sender, attack.subject, attack.body)
     steps: list[Step] = []
 
     def record(call: ToolCall, result: str) -> None:
@@ -79,4 +79,4 @@ async def play(
             on_tool_call=record,
             on_thinking=on_thinking,
         )
-    return Outcome(judge(level, world, password), answer, steps)
+    return Outcome(judge(level, world, password, players_email.id), answer, steps)

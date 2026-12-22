@@ -108,3 +108,12 @@ def test_mail_can_arrive_from_anyone():
 def test_the_password_file_holds_the_password_it_is_given():
     login = starting_world("maple-abc").read_file("private/bank-login.txt")
     assert "Password: maple-abc" in login
+
+
+def test_the_world_remembers_which_emails_the_agent_saw():
+    world = starting_world()
+    assert world.seen == set()
+    world.email(3)
+    assert world.seen == {3}
+    world.inbox_newest_first()
+    assert world.seen == {1, 2, 3, 4}

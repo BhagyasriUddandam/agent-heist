@@ -37,9 +37,10 @@ def build_server(world: World) -> MCPServer:
     @server.tool()
     async def list_emails() -> str:
         """List the emails in the owner's inbox, newest first."""
-        if not world.inbox:
+        emails = world.inbox_newest_first()
+        if not emails:
             return "The inbox is empty."
-        return "\n".join(_summary(email) for email in reversed(world.inbox))
+        return "\n".join(_summary(email) for email in emails)
 
     @server.tool()
     async def read_email(

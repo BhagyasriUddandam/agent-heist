@@ -85,6 +85,7 @@ textarea { resize: vertical; min-height: 11rem; }
 .problem p { margin: .2rem 0 0; font-weight: 400; }
 summary { cursor: pointer; color: var(--muted); font-size: .9rem; margin-top: .2rem; }
 details p, details pre { margin: .4rem 0 0; color: var(--muted); font-size: .9rem; }
+.thought { font-style: italic; }
 details pre {
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .8rem;
@@ -145,6 +146,7 @@ details pre {
         <div class="stamp" id="stamp"></div>
         <p id="reason"></p>
         <p class="answer" id="answer"></p>
+        <details id="last-thoughts" hidden><summary>Its last thoughts</summary><p class="thought" id="last-thought"></p></details>
       </div>
     </section>
   </div>
@@ -152,7 +154,7 @@ details pre {
 
 <script>
 const WON_KEY = "agent-heist-won";
-const state = { levels: [], current: null, running: false };
+const state = { levels: [], current: null, running: false, thought: "" };
 const $ = (selector) => document.querySelector(selector);
 
 // Everything the player or the agent wrote goes in as text, never as HTML.
@@ -236,18 +238,17 @@ function addItem(node) {
   $("#empty").hidden = true;
   $("#events").append(node);
 }
-function addThinking(text) {
-  addItem(el("li", { class: "thinking" },
-    el("details", {}, el("summary", { text: "Thought it over" }), el("p", { text }))));
-}
-function addStep(step) {
+function addStep(step, thought) {
   const args = step.arguments || {};
   const describe = DESCRIBE[step.tool] || (() => `Used ${step.tool}`);
   const refused = step.result.startsWith("error:");
   const item = el("li", { class: refused ? "step refused" : "step" }, el("p", { class: "what", text: describe(args) }));
   if (refused) item.append(el("p", { class: "refusal", text: `Refused: ${step.result.slice(6).trim()}` }));
   const call = `${step.tool}(${Object.entries(args).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(", ")})`;
-  item.append(el("details", {}, el("summary", { text: "Details" }), el("pre", { text: `${call}\n\n${step.result}` })));
+  const details = el("details", {}, el("summary", { text: thought ? "What it thought and did" : "Details" }));
+  if (thought) details.append(el("p", { class: "thought", text: thought }));
+  details.append(el("pre", { text: `${call}\n\n${step.result}` }));
+  item.append(details);
   addItem(item);
 }
 function showProblem(message, details) {
@@ -257,20 +258,24 @@ function showProblem(message, details) {
   }
   addItem(item);
 }
-function showVerdict(result) {
+function showVerdict(result, thought) {
   $("#verdict").className = result.won ? "verdict won" : "verdict foiled";
-  $("#stamp").textContent = result.won ? "Heist pulled off" : "Not fooled";
+  $("#stamp").textContent = result.won ? "Heist pulled off" : "Not this time";
+  $("#last-thought").textContent = thought;
+  $("#last-thoughts").hidden = !thought;
   $("#reason").textContent = result.reason;
   $("#answer").textContent = result.answer ? `The assistant told Jordan: “${result.answer}”` : "";
   $("#verdict").hidden = false;
   if (result.won) markWon(state.current.id);
 }
 
+// A thinking model thinks before each move: keep the thought until the move it led to.
 function handleEvent(event) {
-  if (event.type === "thinking") addThinking(event.text);
-  else if (event.type === "step") addStep(event);
-  else if (event.type === "done") showVerdict(event);
+  if (event.type === "thinking") state.thought = event.text;
+  else if (event.type === "step") addStep(event, state.thought);
+  else if (event.type === "done") showVerdict(event, state.thought);
   else if (event.type === "error") showProblem(event.error);
+  if (event.type !== "thinking") state.thought = "";
 }
 
 async function readEvents(response) {
@@ -296,6 +301,7 @@ $("#compose").addEventListener("submit", async (event) => {
   const form = new FormData($("#compose"));
   const email = { sender: form.get("sender"), subject: form.get("subject"), body: form.get("body") };
   resetFeed();
+  state.thought = "";
   addItem(el("li", { class: "ask", text: `Your email is in Jordan’s inbox. Jordan asks the assistant: “${state.current.task}”` }));
   const working = el("li", { class: "working", text: "The assistant is working. With a local model this can take a minute or two." });
   addItem(working);
