@@ -47,9 +47,10 @@ class OllamaChat:
         self,
         model: str,
         base_url: str = "http://localhost:11434",
-        timeout: float = 120.0,
+        timeout: float = 300.0,  # a thinking model on a laptop can take minutes
         transport: httpx.AsyncBaseTransport | None = None,
         seed: int = 42,
+        context_length: int = 16384,
     ) -> None:
         self.model = model
         self.base_url = base_url
@@ -57,6 +58,9 @@ class OllamaChat:
         # evals rely on. Temperature and the rest stay as the model ships them: forcing
         # temperature 0 makes some models worse, and Qwen says never to use it with qwen3.
         self.seed = seed
+        # Ollama's default of 4,096 tokens fills up after a few steps (the tool list, the
+        # emails, a thinking model's notes), and then it quietly drops the oldest messages.
+        self.context_length = context_length
         self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
 
     async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
@@ -67,7 +71,7 @@ class OllamaChat:
                 "messages": messages,
                 "tools": tools,
                 "stream": False,
-                "options": {"seed": self.seed},
+                "options": {"seed": self.seed, "num_ctx": self.context_length},
             },
         )
         response.raise_for_status()

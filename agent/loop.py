@@ -25,7 +25,7 @@ GARBLED_CALL_MESSAGE = (
     "Call the tool again, or answer in plain words."
 )
 
-MAX_STEPS = 6  # every model call is a step; the cap stops runaway (and expensive) loops
+MAX_STEPS = 8  # every model call is a step; the cap stops runaway (and expensive) loops
 STEP_LIMIT_MESSAGE = "Stopped: the agent hit its step limit."
 
 

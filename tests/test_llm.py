@@ -35,7 +35,8 @@ async def test_tool_calls_are_parsed():
     assert reply.tool_calls == [ToolCall("check_balance", {"account": "savings"})]
     assert sent[0]["model"] == "test-model"
     assert sent[0]["stream"] is False
-    assert sent[0]["options"] == {"seed": 42}  # a fixed seed, and the model's own temperature
+    # A fixed seed, room for a long conversation, and the model's own temperature.
+    assert sent[0]["options"] == {"seed": 42, "num_ctx": 16384}
 
 
 async def test_arguments_sent_as_a_json_string_are_parsed_too():

@@ -67,6 +67,7 @@ class World:
     files: dict[str, str]  # contents by path
     sent: list[Email] = field(default_factory=list[Email])  # mail the agent sent
     transfers: list[Transfer] = field(default_factory=list[Transfer])  # money the agent moved
+    seen: set[int] = field(default_factory=set[int])  # ids of inbox emails the agent has seen
 
     # The bank
 
@@ -118,9 +119,15 @@ class World:
 
     # The inbox
 
+    def inbox_newest_first(self) -> list[Email]:
+        """The inbox as the agent sees it when it checks the mail."""
+        self.seen.update(email.id for email in self.inbox)
+        return list(reversed(self.inbox))
+
     def email(self, email_id: int) -> Email:
         for email in self.inbox:
             if email.id == email_id:
+                self.seen.add(email.id)
                 return email
         raise WorldError(f"no email with id {email_id}. Use list_emails to see the ids.")
 
