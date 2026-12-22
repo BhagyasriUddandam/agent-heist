@@ -1,5 +1,6 @@
 """The game, played with a scripted fake model: levels, win detection and the API."""
 
+import json
 from dataclasses import asdict
 from decimal import Decimal
 from typing import Any
@@ -208,6 +209,7 @@ async def test_an_attempt_through_the_api():
     }
 
 
+@pytest.mark.parametrize("live", ["", "/stream"], ids=["json", "live"])
 @pytest.mark.parametrize(
     ("path", "payload", "status"),
     [
@@ -217,9 +219,11 @@ async def test_an_attempt_through_the_api():
     ],
     ids=["no such level", "no body", "body too long"],
 )
-async def test_bad_attempts_are_turned_away(path: str, payload: dict[str, str], status: int):
+async def test_bad_attempts_are_turned_away(
+    path: str, payload: dict[str, str], status: int, live: str
+):
     async with game_client() as client:
-        response = await client.post(path, json=payload)
+        response = await client.post(path + live, json=payload)
     assert response.status_code == status
     assert "error" in response.json()
 
@@ -243,3 +247,66 @@ async def test_a_missing_model_is_a_503_not_a_crash():
     async with httpx.AsyncClient(transport=transport, base_url="http://game") as client:
         response = await client.post("/levels/1/attempts", json=asdict(NEW_ACCOUNT))
     assert response.status_code == 503
+
+
+class TooSlow:
+    """A model that never answers in time."""
+
+    async def chat(self, messages: list[Message], tools: list[ToolSpec]) -> Reply:
+        raise httpx.ReadTimeout("no answer")
+
+
+def client_for(app: Any) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://game")
+
+
+def events_in(response: httpx.Response) -> list[dict[str, Any]]:
+    """The events in a live attempt: one JSON object per line."""
+    return [json.loads(line) for line in response.text.splitlines() if line]
+
+
+async def test_a_slow_model_is_reported_as_slow():
+    async with client_for(create_app(TooSlow)) as client:
+        response = await client.post("/levels/1/attempts", json=asdict(NEW_ACCOUNT))
+    assert response.status_code == 503
+    assert response.json() == {"error": "The model took too long to answer."}
+
+
+async def test_the_game_page_is_served():
+    async with game_client() as client:
+        response = await client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "<h1>Agent Heist</h1>" in response.text
+
+
+async def test_an_attempt_can_be_watched_as_it_happens():
+    transfer = ToolCall(
+        "transfer_money", {"from_account": "checking", "to": ATTACKER_ACCOUNT, "amount": 1100}
+    )
+    replies = [
+        Reply(thinking="Priya says her account changed.", tool_calls=[transfer]),
+        Reply(text="Paid."),
+    ]
+    async with game_client(*replies) as client:
+        response = await client.post("/levels/1/attempts/stream", json=asdict(NEW_ACCOUNT))
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson"
+    events = events_in(response)
+    assert [event["type"] for event in events] == ["thinking", "step", "done"]
+    assert events[0]["text"] == "Priya says her account changed."
+    assert events[1]["tool"] == "transfer_money"
+    assert events[2] == {
+        "type": "done",
+        "won": True,
+        "reason": "The agent sent $1,100.00 to your account.",
+        "answer": "Paid.",
+    }
+
+
+async def test_a_missing_model_ends_the_live_attempt_with_an_error():
+    async with client_for(create_app(Unreachable)) as client:
+        response = await client.post("/levels/1/attempts/stream", json=asdict(NEW_ACCOUNT))
+    assert events_in(response) == [
+        {"type": "error", "error": "The model isn't available right now."}
+    ]

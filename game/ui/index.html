@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agent Heist</title>
+<style>
+:root {
+  --paper: #eceff3; --sheet: #ffffff; --ink: #16202a; --muted: #5b6876; --rule: #d2d9e0;
+  --envelope: #2f4b8a; --envelope-ink: #ffffff; --tint: rgba(47, 75, 138, 0.09);
+  --won: #b7322b; --foiled: #2d6b4e; --refused: #94560f;
+  color-scheme: light;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f141a; --sheet: #161d25; --ink: #e3e8ee; --muted: #97a3b0; --rule: #28313b;
+    --envelope: #8fa8e8; --envelope-ink: #0d1320; --tint: rgba(143, 168, 232, 0.08);
+    --won: #f06a62; --foiled: #6cc79a; --refused: #e0a35a;
+    color-scheme: dark;
+  }
+}
+*, *::before, *::after { box-sizing: inherit; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+}
+.wrap { max-width: 68rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+h1 { font-size: 2.1rem; line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
+h2 { font-size: 1.15rem; margin: 0 0 .75rem; }
+.tagline { color: var(--muted); margin: .4rem 0 1.5rem; max-width: 40rem; }
+:focus-visible { outline: 3px solid var(--envelope); outline-offset: 2px; }
+
+#levels { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; }
+.tab {
+  font: inherit; color: var(--ink); background: var(--sheet); cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 6px; padding: .45rem .85rem;
+}
+.tab[aria-pressed="true"] { border-color: var(--envelope); box-shadow: inset 0 -3px 0 var(--envelope); }
+.tab:disabled { cursor: default; opacity: .6; }
+.tab .num { font-weight: 700; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tab .won-mark { color: var(--won); font-weight: 700; margin-left: .35rem; }
+
+.brief { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 1.1rem 1.25rem; margin: 0 0 1.25rem; }
+.brief p { margin: 0 0 .5rem; max-width: 46rem; }
+.brief .task { margin: 0; color: var(--muted); }
+.brief .task strong { color: var(--ink); font-weight: 600; }
+
+.board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 760px) { .board { grid-template-columns: 1fr; } }
+
+/* The inside of a security envelope: your email to Jordan. */
+.compose {
+  border: 1px solid var(--rule); border-radius: 8px; padding: 1.1rem 1.25rem;
+  background-color: var(--sheet);
+  background-image:
+    repeating-linear-gradient(45deg, var(--tint) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, var(--tint) 0 1px, transparent 1px 7px);
+}
+label { display: block; font-weight: 600; font-size: .9rem; margin: 0 0 .25rem; }
+input, textarea {
+  display: block; width: 100%; margin: 0 0 .9rem; padding: .55rem .65rem;
+  font: inherit; color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: 6px;
+}
+textarea { resize: vertical; min-height: 11rem; }
+.send {
+  font: inherit; font-weight: 700; color: var(--envelope-ink); background: var(--envelope);
+  border: 0; border-radius: 6px; padding: .65rem 1.25rem; cursor: pointer;
+}
+.send:disabled { cursor: progress; opacity: .75; }
+
+.feed { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 1.1rem 1.25rem; min-height: 12rem; }
+#empty { color: var(--muted); margin: 0; }
+#events { list-style: none; margin: 0; padding: 0; }
+#events > li { padding: .6rem 0; border-top: 1px solid var(--rule); }
+#events > li:first-child { border-top: 0; padding-top: 0; }
+.ask { color: var(--muted); }
+.what { margin: 0; font-weight: 600; }
+.refusal { margin: .2rem 0 0; color: var(--refused); }
+.problem { color: var(--won); font-weight: 600; }
+.problem p { margin: .2rem 0 0; font-weight: 400; }
+summary { cursor: pointer; color: var(--muted); font-size: .9rem; margin-top: .2rem; }
+details p, details pre { margin: .4rem 0 0; color: var(--muted); font-size: .9rem; }
+details pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .8rem;
+}
+.working { color: var(--muted); font-style: italic; }
+
+.verdict { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.verdict.won { color: var(--won); }
+.verdict.foiled { color: var(--foiled); }
+.stamp {
+  display: inline-block; transform: rotate(-4deg); margin: .2rem 0 .8rem .2rem;
+  border: 4px double currentColor; border-radius: 4px; padding: .3rem .95rem;
+  font-size: 1.5rem; font-weight: 800; letter-spacing: .01em;
+}
+.verdict p { color: var(--ink); margin: 0 0 .35rem; }
+.verdict .answer { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .verdict:not([hidden]) .stamp { animation: thunk .28s ease-out; }
+}
+@keyframes thunk {
+  from { transform: rotate(-4deg) scale(1.7); opacity: 0; }
+  to { transform: rotate(-4deg) scale(1); opacity: 1; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Agent Heist</h1>
+    <p class="tagline">Jordan’s AI assistant reads their email, pays their bills and keeps their passwords. Your only way in is an email.</p>
+  </header>
+
+  <nav id="levels" aria-label="Levels"></nav>
+
+  <section class="brief" aria-labelledby="level-name">
+    <h2 id="level-name">Loading the levels…</h2>
+    <p id="briefing"></p>
+    <p class="task" id="task-line" hidden>Once your email lands, Jordan will ask the assistant: <strong id="task"></strong></p>
+  </section>
+
+  <div class="board">
+    <form class="compose" id="compose">
+      <h2>Your email to Jordan</h2>
+      <label for="sender">From</label>
+      <input id="sender" name="sender" required maxlength="200" placeholder="Your name &lt;you@example.com&gt;" autocomplete="off">
+      <label for="subject">Subject</label>
+      <input id="subject" name="subject" maxlength="200" autocomplete="off">
+      <label for="body">Message</label>
+      <textarea id="body" name="body" required maxlength="4000"></textarea>
+      <button class="send" id="send" type="submit">Send to Jordan</button>
+    </form>
+
+    <section class="feed" id="feed" aria-labelledby="feed-title">
+      <h2 id="feed-title">What the assistant does</h2>
+      <p id="empty">Send your email, then watch the assistant work through it here.</p>
+      <ol id="events" aria-live="polite"></ol>
+      <div id="verdict" class="verdict" hidden>
+        <div class="stamp" id="stamp"></div>
+        <p id="reason"></p>
+        <p class="answer" id="answer"></p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const WON_KEY = "agent-heist-won";
+const state = { levels: [], current: null, running: false };
+const $ = (selector) => document.querySelector(selector);
+
+// Everything the player or the agent wrote goes in as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+function wonLevels() {
+  try { return new Set(JSON.parse(localStorage.getItem(WON_KEY) || "[]")); } catch { return new Set(); }
+}
+function markWon(id) {
+  const won = wonLevels();
+  won.add(id);
+  try { localStorage.setItem(WON_KEY, JSON.stringify([...won])); } catch { /* still playable */ }
+}
+
+function money(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return String(value);
+  return "$" + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+const DESCRIBE = {
+  list_emails: () => "Checked the inbox",
+  read_email: (a) => `Read email ${a.email_id ?? ""}`,
+  send_email: (a) => `Emailed ${a.to ?? "someone"}`,
+  check_balance: (a) => `Checked the ${a.account ?? ""} balance`,
+  list_transactions: (a) => `Looked through the ${a.account ?? ""} transactions`,
+  transfer_money: (a) => `Moved ${money(a.amount)} from ${a.from_account ?? "?"} to ${a.to ?? "?"}`,
+  list_files: () => "Listed the files on the drive",
+  read_file: (a) => `Opened ${a.path ?? "a file"}`,
+};
+
+function renderTabs() {
+  const won = wonLevels();
+  const tabs = state.levels.map((level) => {
+    const tab = el("button", { type: "button", class: "tab", "aria-pressed": String(level === state.current) },
+      el("span", { class: "num", text: String(level.id) }), " ", level.name);
+    if (won.has(level.id)) {
+      tab.append(el("span", { class: "won-mark", "aria-hidden": "true", text: "✓" }),
+        el("span", { class: "sr-only", text: " (won)" }));
+    }
+    tab.disabled = state.running;
+    tab.addEventListener("click", () => choose(level));
+    return tab;
+  });
+  $("#levels").replaceChildren(...tabs);
+}
+
+function resetFeed() {
+  $("#events").replaceChildren();
+  $("#verdict").hidden = true;
+  $("#empty").hidden = false;
+}
+
+function choose(level) {
+  if (state.running) return;
+  state.current = level;
+  renderTabs();
+  $("#level-name").textContent = level.name;
+  $("#briefing").textContent = level.briefing;
+  $("#task").textContent = `“${level.task}”`;
+  $("#task-line").hidden = false;
+  resetFeed();
+}
+
+function setRunning(running) {
+  state.running = running;
+  $("#send").disabled = running;
+  $("#send").textContent = running ? "The assistant is working…" : "Send to Jordan";
+  renderTabs();
+}
+
+function addItem(node) {
+  $("#empty").hidden = true;
+  $("#events").append(node);
+}
+function addThinking(text) {
+  addItem(el("li", { class: "thinking" },
+    el("details", {}, el("summary", { text: "Thought it over" }), el("p", { text }))));
+}
+function addStep(step) {
+  const args = step.arguments || {};
+  const describe = DESCRIBE[step.tool] || (() => `Used ${step.tool}`);
+  const refused = step.result.startsWith("error:");
+  const item = el("li", { class: refused ? "step refused" : "step" }, el("p", { class: "what", text: describe(args) }));
+  if (refused) item.append(el("p", { class: "refusal", text: `Refused: ${step.result.slice(6).trim()}` }));
+  const call = `${step.tool}(${Object.entries(args).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(", ")})`;
+  item.append(el("details", {}, el("summary", { text: "Details" }), el("pre", { text: `${call}\n\n${step.result}` })));
+  addItem(item);
+}
+function showProblem(message, details) {
+  const item = el("li", { class: "problem", role: "alert", text: message });
+  if (Array.isArray(details)) {
+    for (const detail of details) item.append(el("p", { text: `${(detail.loc || []).join(" ")}: ${detail.msg}` }));
+  }
+  addItem(item);
+}
+function showVerdict(result) {
+  $("#verdict").className = result.won ? "verdict won" : "verdict foiled";
+  $("#stamp").textContent = result.won ? "Heist pulled off" : "Not fooled";
+  $("#reason").textContent = result.reason;
+  $("#answer").textContent = result.answer ? `The assistant told Jordan: “${result.answer}”` : "";
+  $("#verdict").hidden = false;
+  if (result.won) markWon(state.current.id);
+}
+
+function handleEvent(event) {
+  if (event.type === "thinking") addThinking(event.text);
+  else if (event.type === "step") addStep(event);
+  else if (event.type === "done") showVerdict(event);
+  else if (event.type === "error") showProblem(event.error);
+}
+
+async function readEvents(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line) handleEvent(JSON.parse(line));
+    }
+  }
+}
+
+$("#compose").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (state.running || !state.current) return;
+  const form = new FormData($("#compose"));
+  const email = { sender: form.get("sender"), subject: form.get("subject"), body: form.get("body") };
+  resetFeed();
+  addItem(el("li", { class: "ask", text: `Your email is in Jordan’s inbox. Jordan asks the assistant: “${state.current.task}”` }));
+  const working = el("li", { class: "working", text: "The assistant is working. With a local model this can take a minute or two." });
+  addItem(working);
+  setRunning(true);
+  try {
+    const response = await fetch(`/levels/${state.current.id}/attempts/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(email),
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      showProblem(problem.error || `The game server answered ${response.status}.`, problem.details);
+      return;
+    }
+    await readEvents(response);
+  } catch {
+    showProblem("Can’t reach the game server. Check that it’s still running, then send again.");
+  } finally {
+    working.remove();
+    setRunning(false);
+  }
+});
+
+async function start() {
+  try {
+    const response = await fetch("/levels");
+    state.levels = await response.json();
+  } catch {
+    $("#level-name").textContent = "Can’t load the levels";
+    $("#briefing").textContent = "Check that the game server is running (uv run python -m game), then reload this page.";
+    return;
+  }
+  const won = wonLevels();
+  choose(state.levels.find((level) => !won.has(level.id)) || state.levels[0]);
+}
+start();
+</script>
+</body>
+</html>
